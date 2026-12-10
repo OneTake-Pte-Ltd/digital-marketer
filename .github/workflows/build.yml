@@ -50,15 +50,14 @@ jobs:
           echo "semver=$SEMVER" >> $GITHUB_OUTPUT
           echo "bundle_name=${PLUGIN_ID}-${VERSION}.tar.gz" >> $GITHUB_OUTPUT
 
+      # Linux only: Mattermost runs on Linux, and the macOS and Windows binaries made
+      # the bundle about 35 MB instead of about 13 MB.
       - name: Build server binaries
         run: |
           mkdir -p server/dist
           LDFLAGS="-s -w"
           CGO_ENABLED=0 GOOS=linux   GOARCH=amd64 go build -trimpath -ldflags "$LDFLAGS" -o server/dist/plugin-linux-amd64       ./server
           CGO_ENABLED=0 GOOS=linux   GOARCH=arm64 go build -trimpath -ldflags "$LDFLAGS" -o server/dist/plugin-linux-arm64       ./server
-          CGO_ENABLED=0 GOOS=darwin  GOARCH=amd64 go build -trimpath -ldflags "$LDFLAGS" -o server/dist/plugin-darwin-amd64      ./server
-          CGO_ENABLED=0 GOOS=darwin  GOARCH=arm64 go build -trimpath -ldflags "$LDFLAGS" -o server/dist/plugin-darwin-arm64      ./server
-          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "$LDFLAGS" -o server/dist/plugin-windows-amd64.exe ./server
 
       - name: Build webapp bundle
         run: |
