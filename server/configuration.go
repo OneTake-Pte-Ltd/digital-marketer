@@ -50,7 +50,7 @@ func (c *configuration) botDisplayName() string {
 
 func (c *configuration) anthropicModel() string {
 	if c.AnthropicModel == "" {
-		return "claude-sonnet-4-6"
+		return "claude-sonnet-5-5"
 	}
 	return c.AnthropicModel
 }

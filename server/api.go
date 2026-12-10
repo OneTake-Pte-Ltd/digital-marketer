@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 
 	"github.com/gorilla/mux"
 )
@@ -37,6 +38,12 @@ func (p *Plugin) handleTelegramWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if update.ChannelPost != nil && !p.acceptsChannel(update.ChannelPost.Chat) {
+		// Answered with 200 so Telegram doesn't keep resending it.
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+
 	post := parseUpdate(&update, cetLocation)
 	if post == nil {
 		w.WriteHeader(http.StatusOK)
@@ -53,4 +60,26 @@ func (p *Plugin) handleTelegramWebhook(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.WriteHeader(http.StatusOK)
+}
+
+// acceptsChannel reports whether a post comes from the configured Telegram channel.
+// With no channel configured, every channel is accepted, as before the setting was used.
+func (p *Plugin) acceptsChannel(chat telegramChat) bool {
+	want := normalizeChannelUsername(p.getConfiguration().TelegramChannelUsername)
+	if want == "" {
+		p.API.LogWarn("Neil: Telegram Channel Username is not set; accepting posts from every channel",
+			"chat_id", chat.ID, "chat_username", chat.Username)
+		return true
+	}
+	if normalizeChannelUsername(chat.Username) == want {
+		return true
+	}
+	p.API.LogWarn("Neil: ignored a post from another Telegram channel",
+		"chat_id", chat.ID, "chat_username", chat.Username, "expected", want)
+	return false
+}
+
+// normalizeChannelUsername lowercases a channel username and drops a leading "@".
+func normalizeChannelUsername(username string) string {
+	return strings.ToLower(strings.TrimPrefix(strings.TrimSpace(username), "@"))
 }

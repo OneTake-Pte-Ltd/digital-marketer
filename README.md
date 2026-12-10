@@ -73,13 +73,13 @@ Go to **System Console > Plugins > Neil** and fill in all settings.
 | **Bot Display Name** | The name shown on Neil's Mattermost posts. Default: `Neil`. |
 | **Channel ID** | The Mattermost channel where Neil posts results. Find it in the channel URL. |
 | **Users to Tag** | Comma-separated usernames to @-mention in each post (e.g. `seb,julie`). These users can also run `/neil run`. |
-| **Telegram Channel Username** | The @username of the Telegram channel to monitor, without the `@`. |
+| **Telegram Channel Username** | The @username of the Telegram channel to monitor (with or without the `@`, any case). Posts from other channels are ignored; leave empty to accept every channel. |
 | **Telegram Bot Token** | The token from BotFather. |
 | **BunnyCDN Edge Script URL** | The base URL of the deployed Edge Script, e.g. `https://neil-upload.b-cdn.net`. |
 | **BunnyCDN Edge Script Secret** | The shared secret you set as `UPLOAD_SECRET` in the Edge Script. |
 | **ElevenLabs API Key** | Your ElevenLabs API key for Scribe v2 transcription. |
 | **Anthropic API Key** | Your Anthropic API key for Claude. |
-| **Anthropic Model** | The Claude model string. Default: `claude-sonnet-4-6`. |
+| **Anthropic Model** | The Claude model string. Default: `claude-sonnet-5-5`. |
 | **Default CTA URL** | The fallback link used when no URL is found in the day's Telegram posts. |
 | **Offer Description** | A short description of the current OneTake offer. Injected into the email's Bridge step. Update this whenever the offer or promotion changes — no redeployment needed. |
 | **Transcription Language Code** | BCP-47 language code for ElevenLabs transcription. Default: `fr` (French). |

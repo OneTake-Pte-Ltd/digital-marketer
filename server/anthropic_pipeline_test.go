@@ -148,3 +148,53 @@ func TestFindPlaceholders(t *testing.T) {
 		"{%case user.language%} [Trait physique à confirmer par Sébastien avant l'envoi.] [TODO]"
 	assert.Equal(t, []string{"[Trait physique à confirmer par Sébastien avant l'envoi.]", "[TODO]"}, findPlaceholders(text))
 }
+
+func TestSendCachesSystemPromptAndSetsEffort(t *testing.T) {
+	var body map[string]any
+	var beta string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		beta = r.Header.Get("anthropic-beta")
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"content": []map[string]string{{"type": "text", "text": "ok"}},
+		})
+	}))
+	defer srv.Close()
+	client := newAnthropicClient("key", "claude-sonnet-5-5")
+	client.endpoint = srv.URL
+
+	_, err := client.Send(context.Background(), "rules", "user")
+	require.NoError(t, err)
+
+	system := body["system"].([]any)
+	require.Len(t, system, 1)
+	block := system[0].(map[string]any)
+	assert.Equal(t, "rules", block["text"])
+	assert.Equal(t, map[string]any{"type": "ephemeral"}, block["cache_control"])
+	assert.Equal(t, map[string]any{"effort": "medium"}, body["output_config"])
+	assert.Equal(t, "default", body["fallbacks"])
+	assert.Equal(t, fallbackBeta, beta)
+	_, hasThinking := body["thinking"]
+	assert.False(t, hasThinking, "thinking stays at the model's default (adaptive)")
+}
+
+func TestSendSkipsFallbackForOlderModels(t *testing.T) {
+	var body map[string]any
+	var beta string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		beta = r.Header.Get("anthropic-beta")
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"content": []map[string]string{{"type": "text", "text": "ok"}},
+		})
+	}))
+	defer srv.Close()
+	client := newAnthropicClient("key", "claude-sonnet-4-6")
+	client.endpoint = srv.URL
+
+	_, err := client.Send(context.Background(), "rules", "user")
+	require.NoError(t, err)
+	_, hasFallbacks := body["fallbacks"]
+	assert.False(t, hasFallbacks)
+	assert.Empty(t, beta)
+}
