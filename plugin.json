@@ -48,7 +48,7 @@
                 "key": "TelegramChannelUsername",
                 "type": "text",
                 "display_name": "Telegram Channel Username",
-                "help_text": "The @username of the public Telegram channel to monitor, without the @.",
+                "help_text": "The @username of the public Telegram channel to monitor (with or without the @, any case). Posts from other channels are ignored. Leave empty to accept every channel.",
                 "placeholder": "onetakeai"
             },
             {
@@ -91,8 +91,8 @@
                 "type": "text",
                 "display_name": "Anthropic Model",
                 "help_text": "The Claude model string used for email generation.",
-                "placeholder": "claude-sonnet-4-6",
-                "default": "claude-sonnet-4-6"
+                "placeholder": "claude-sonnet-5-5",
+                "default": "claude-sonnet-5-5"
             },
             {
                 "key": "DefaultCTAURL",

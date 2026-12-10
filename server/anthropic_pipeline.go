@@ -16,6 +16,15 @@ import (
 const anthropicMessagesURL = "https://api.anthropic.com/v1/messages"
 const anthropicVersion = "2023-06-01"
 
+// fallbackBeta enables server-side fallbacks: when the model declines a request, another
+// model Anthropic picks for that refusal category answers in the same call.
+const fallbackBeta = "server-side-fallback-2026-07-01"
+
+// effort sets how much the model thinks before answering. Claude 5 models think by default
+// and thinking counts toward maxTokens; "medium" keeps the thinking short enough to leave
+// room for the answer.
+const effort = "medium"
+
 // maxTokens leaves room for the six-language Liquid of steps E and F plus review notes.
 // It stays at the level recommended for non-streaming requests.
 const maxTokens = 16000
@@ -39,10 +48,29 @@ func newAnthropicClient(apiKey, model string) *anthropicClient {
 }
 
 type anthropicRequest struct {
-	Model     string             `json:"model"`
-	MaxTokens int                `json:"max_tokens"`
-	System    string             `json:"system"`
-	Messages  []anthropicMessage `json:"messages"`
+	Model        string                `json:"model"`
+	MaxTokens    int                   `json:"max_tokens"`
+	System       []anthropicTextBlock  `json:"system"`
+	Messages     []anthropicMessage    `json:"messages"`
+	OutputConfig anthropicOutputConfig `json:"output_config"`
+	Fallbacks    string                `json:"fallbacks,omitempty"`
+}
+
+// anthropicTextBlock is a system prompt block. CacheControl on it caches the prompt up to
+// and including that block for 5 minutes, so requests sharing the same system prompt
+// (the six languages of steps E, F and revisions) read it from the cache.
+type anthropicTextBlock struct {
+	Type         string            `json:"type"`
+	Text         string            `json:"text"`
+	CacheControl *anthropicCaching `json:"cache_control,omitempty"`
+}
+
+type anthropicCaching struct {
+	Type string `json:"type"`
+}
+
+type anthropicOutputConfig struct {
+	Effort string `json:"effort"`
 }
 
 type anthropicMessage struct {
@@ -70,6 +98,17 @@ type permanentError struct{ err error }
 func (e *permanentError) Error() string { return e.err.Error() }
 func (e *permanentError) Unwrap() error { return e.err }
 
+// supportsServerFallback reports whether the model accepts fallbacks: "default".
+// Older models and Haiku reject it or have no fallback, so they go without.
+func supportsServerFallback(model string) bool {
+	for _, prefix := range []string{"claude-sonnet-5-5", "claude-opus-5", "claude-fable-5", "claude-mythos-5"} {
+		if strings.HasPrefix(model, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
 // Send sends a single message to the Anthropic API with retry on transient errors.
 func (a *anthropicClient) Send(ctx context.Context, system, user string) (string, error) {
 	return retryWithBackoff(ctx, 3, func() (string, error) {
@@ -81,8 +120,17 @@ func (a *anthropicClient) sendOnce(ctx context.Context, system, user string) (st
 	req := anthropicRequest{
 		Model:     a.model,
 		MaxTokens: maxTokens,
-		System:    system,
-		Messages:  []anthropicMessage{{Role: "user", Content: user}},
+		System: []anthropicTextBlock{{
+			Type:         "text",
+			Text:         system,
+			CacheControl: &anthropicCaching{Type: "ephemeral"},
+		}},
+		Messages:     []anthropicMessage{{Role: "user", Content: user}},
+		OutputConfig: anthropicOutputConfig{Effort: effort},
+	}
+	useFallback := supportsServerFallback(a.model)
+	if useFallback {
+		req.Fallbacks = "default"
 	}
 
 	body, err := json.Marshal(req)
@@ -97,6 +145,9 @@ func (a *anthropicClient) sendOnce(ctx context.Context, system, user string) (st
 	httpReq.Header.Set("x-api-key", a.apiKey)
 	httpReq.Header.Set("anthropic-version", anthropicVersion)
 	httpReq.Header.Set("content-type", "application/json")
+	if useFallback {
+		httpReq.Header.Set("anthropic-beta", fallbackBeta)
+	}
 
 	resp, err := a.httpClient.Do(httpReq)
 	if err != nil {

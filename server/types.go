@@ -112,6 +112,13 @@ type telegramMessage struct {
 	Entities        []telegramEntity `json:"entities"`
 	CaptionEntities []telegramEntity `json:"caption_entities"`
 	MediaGroupID    string           `json:"media_group_id"`
+	Chat            telegramChat     `json:"chat"`
+}
+
+// telegramChat is the channel a post was published in.
+type telegramChat struct {
+	ID       int64  `json:"id"`
+	Username string `json:"username"`
 }
 
 type telegramFile struct {

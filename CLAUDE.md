@@ -23,6 +23,9 @@ server/
                             the text; shows it inline too when it fits in maxPostRunes = 16383,
                             Mattermost's message limit).
   api.go                    HTTP router. /telegram/webhook (no auth), /api/v1/* (auth-protected).
+                            acceptsChannel drops posts from channels other than
+                            TelegramChannelUsername.
+  api_test.go               Webhook channel filter.
   configuration.go          Plugin settings struct, getConfiguration/setConfiguration,
                             OnConfigurationChange (re-registers Telegram webhook on save).
   job.go                    Hourly cluster job; fires processor at 06:00 CET, skips if already run.
@@ -117,20 +120,20 @@ All fields map 1:1 to `plugin.json` settings. Access via `p.getConfiguration()` 
 | `BotDisplayName` | string | `"Neil"` | Bot user display name on Mattermost |
 | `ChannelID` | string | | Required; channel where Neil posts results |
 | `UsersToTag` | string | | Comma-separated usernames; @-mentioned in each post |
-| `TelegramChannelUsername` | string | | Used for documentation only; not used in code |
+| `TelegramChannelUsername` | string | | Only posts from this channel are stored (case and a leading `@` ignored); empty accepts every channel with a warning |
 | `TelegramBotToken` | string | | Required; triggers webhook registration on change |
 | `BunnyCDNEdgeScriptURL` | string | | Base URL for the Bunny Edge Script proxy |
 | `BunnyCDNEdgeScriptSecret` | string | | Sent as the `Authorization` header to the Edge Script |
 | `ElevenLabsAPIKey` | string | | Used by `elevenLabsClient` |
 | `AnthropicAPIKey` | string | | Used by `anthropicClient` |
-| `AnthropicModel` | string | `"claude-sonnet-4-6"` | Passed to every Anthropic API call |
+| `AnthropicModel` | string | `"claude-sonnet-5-5"` | Passed to every Anthropic API call; the default applies only when the setting is empty |
 | `DefaultCTAURL` | string | | Fallback CTA when no link is found in Telegram posts |
 | `OfferDescription` | string | | Injected into Step B as the Bridge offer description |
 | `TranscriptionLanguage` | string | `"fr"` | BCP-47 code passed to ElevenLabs |
 
 ## Email Pipeline (Steps A–F)
 
-All steps are in `server/anthropic_pipeline.go`. Each step calls `anthropicClient.Send(ctx, system, user)` with exponential backoff (3 attempts, 2s/4s delays). A `permanentError` (a 4xx other than 429, or an answer cut off at `maxTokens` = 16000) is not retried, and retries stop when the run's context ends. Steps C and F treat a cut-off answer like an unusable one and keep their current version; in the other steps it fails the run. Requests are non-streaming with a 10-minute HTTP timeout. The answer is the concatenation of the response's `text` blocks: models that think by default (the Claude 5 family) return empty `thinking` blocks first. An answer with no text is an error; a `refusal` stop reason is a `permanentError`. `RunPipeline` reports to a `pipelineReporter`: `step` as each step starts, `result` with the output of steps A to D and each language version.
+All steps are in `server/anthropic_pipeline.go`. Each step calls `anthropicClient.Send(ctx, system, user)` with exponential backoff (3 attempts, 2s/4s delays). A `permanentError` (a 4xx other than 429, or an answer cut off at `maxTokens` = 16000) is not retried, and retries stop when the run's context ends. Steps C and F treat a cut-off answer like an unusable one and keep their current version; in the other steps it fails the run. Requests are non-streaming with a 10-minute HTTP timeout. Every request sends the system prompt as one block with `cache_control` (5-minute cache), so the language steps E and F and revisions, which share one system prompt per step, read it from the cache. Thinking stays at the model's default (adaptive on Claude 5 models) with `output_config.effort` = `medium`, so it leaves room for the answer within `maxTokens`. For models that accept it (`supportsServerFallback`: Sonnet 5.5, Opus 5, Fable and Mythos 5), the request adds `fallbacks: "default"` with the `server-side-fallback-2026-07-01` beta header: a refused request is answered by the fallback model in the same call. The answer is the concatenation of the response's `text` blocks: models that think by default (the Claude 5 family) return empty `thinking` blocks first. An answer with no text is an error; a `refusal` stop reason is a `permanentError`. `RunPipeline` reports to a `pipelineReporter`: `step` as each step starts, `result` with the output of steps A to D and each language version.
 
 | Step | Function | Input | Output | Retries |
 |---|---|---|---|---|
@@ -156,7 +159,7 @@ Steps E and F run once per language in `languages.go`, all six languages at the 
 1. Neil generates a 32-byte random secret on first activation and stores it under `neil:webhook:secret`.
 2. `registerWebhook` calls Telegram's `setWebhook` with the URL `{SiteURL}/plugins/com.onetake.neil/telegram/webhook` and the secret.
 3. Telegram sends each channel post as a POST to that URL with the `X-Telegram-Bot-Api-Secret-Token` header.
-4. `handleTelegramWebhook` (in `api.go`) validates the header, calls `parseUpdate`, and stores the post + appends to the day index.
+4. `handleTelegramWebhook` (in `api.go`) validates the header, drops posts whose `chat.username` isn't the **Telegram Channel Username** setting (`acceptsChannel`; answered 200 so Telegram doesn't resend them), calls `parseUpdate`, and stores the post + appends to the day index.
 5. `registerWebhook` is called again on every `OnConfigurationChange` so a token or URL change automatically re-registers.
 
 The webhook route is registered outside the `MattermostAuthorizationRequired` middleware; Telegram sends unauthenticated requests.
